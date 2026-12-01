@@ -11,73 +11,73 @@ from torchvision import transforms
 
 class CNNNetwork(nn.Module):
     """
-    Custom FALSEFACET CNN architecture.
+    Original FALSEFACET CNN architecture.
 
-    Input:  RGB image, 128x128
+    Input: RGB image, 128x128
     Output: 2 classes
+
+    Class 0 = FAKE
+    Class 1 = REAL
     """
 
-    def __init__(self):
+    def __init__(self, dropout_rate=0.5):
         super().__init__()
 
         self.features = nn.Sequential(
-            # Block 1
             nn.Conv2d(3, 64, kernel_size=3, padding=1),
             nn.ReLU(inplace=True),
             nn.BatchNorm2d(64),
-            nn.MaxPool2d(kernel_size=2),
-            nn.Dropout2d(0.25),
+            nn.Dropout2d(0.2),
+            nn.MaxPool2d(2, 2),
 
-            # Block 2
             nn.Conv2d(64, 128, kernel_size=3, padding=1),
             nn.ReLU(inplace=True),
             nn.BatchNorm2d(128),
-            nn.MaxPool2d(kernel_size=2),
-            nn.Dropout2d(0.25),
+            nn.Dropout2d(0.2),
+            nn.MaxPool2d(2, 2),
 
-            # Block 3
             nn.Conv2d(128, 256, kernel_size=3, padding=1),
             nn.ReLU(inplace=True),
             nn.BatchNorm2d(256),
-            nn.MaxPool2d(kernel_size=2),
-            nn.Dropout2d(0.25),
+            nn.Dropout2d(0.2),
+            nn.MaxPool2d(2, 2),
 
-            # Block 4
             nn.Conv2d(256, 512, kernel_size=3, padding=1),
             nn.ReLU(inplace=True),
             nn.BatchNorm2d(512),
-            nn.MaxPool2d(kernel_size=2),
-            nn.Dropout2d(0.25)
+            nn.Dropout2d(0.2),
+            nn.MaxPool2d(2, 2)
         )
 
         self.classifier = nn.Sequential(
             nn.Linear(512 * 8 * 8, 1024),
             nn.ReLU(inplace=True),
             nn.BatchNorm1d(1024),
-            nn.Dropout(0.5),
+            nn.Dropout(dropout_rate),
 
             nn.Linear(1024, 512),
             nn.ReLU(inplace=True),
             nn.BatchNorm1d(512),
-            nn.Dropout(0.4),
+            nn.Dropout(dropout_rate),
 
             nn.Linear(512, 256),
             nn.ReLU(inplace=True),
             nn.BatchNorm1d(256),
-            nn.Dropout(0.3),
+            nn.Dropout(dropout_rate),
 
             nn.Linear(256, 2)
         )
 
-    def forward(self, x):
+    def forward(self, x, temperature=1.0):
+
+        if temperature <= 0:
+            raise ValueError("Temperature must be greater than zero.")
 
         x = self.features(x)
-
         x = torch.flatten(x, start_dim=1)
-
         x = self.classifier(x)
 
-        return x
+        return x / temperature
 
 
 class CNNModel:
@@ -85,15 +85,15 @@ class CNNModel:
     FALSEFACET CNN inference wrapper.
 
     Class mapping:
-        0 = REAL
-        1 = FAKE
+        0 = FAKE
+        1 = REAL
     """
 
     IMAGE_SIZE = 128
 
     CLASS_NAMES = {
-        0: "REAL",
-        1: "FAKE"
+        0: "FAKE",
+        1: "REAL"
     }
 
     def __init__(self, checkpoint_path=None, device=None):
@@ -111,6 +111,11 @@ class CNNModel:
 
         self.checkpoint_path = Path(checkpoint_path)
 
+        if not self.checkpoint_path.is_absolute():
+            self.checkpoint_path = (
+                self.project_root / self.checkpoint_path
+            )
+
         if device is None:
             self.device = torch.device(
                 "cuda" if torch.cuda.is_available() else "cpu"
@@ -118,8 +123,8 @@ class CNNModel:
         else:
             self.device = torch.device(device)
 
-        # Basic image preprocessing.
-        # Confirm normalization against the original CNN training transform.
+        # Matches original CNN inference preprocessing:
+        # RGB converted to tensor and divided by 255.
         self.transform = transforms.Compose([
             transforms.Resize((self.IMAGE_SIZE, self.IMAGE_SIZE)),
             transforms.ToTensor()
@@ -130,7 +135,6 @@ class CNNModel:
         self.load_model()
 
     def load_model(self):
-        """Load the trained CNN checkpoint."""
 
         if not self.checkpoint_path.exists():
             raise FileNotFoundError(
@@ -160,7 +164,6 @@ class CNNModel:
         print("CNN checkpoint loaded successfully!")
 
     def preprocess_image(self, image):
-        """Prepare an image for CNN inference."""
 
         if isinstance(image, (str, Path)):
             try:
@@ -182,31 +185,37 @@ class CNNModel:
         return tensor.unsqueeze(0).to(self.device)
 
     @torch.inference_mode()
-    def predict(self, image):
-        """Predict REAL or FAKE."""
+    def predict(self, image, temperature=1.0):
 
         if self.model is None:
             raise RuntimeError("CNN model is not loaded.")
 
+        if temperature <= 0:
+            raise ValueError("Temperature must be greater than zero.")
+
         image_tensor = self.preprocess_image(image)
 
-        logits = self.model(image_tensor)
+        logits = self.model(
+            image_tensor,
+            temperature=temperature
+        )
 
         probabilities = torch.softmax(logits, dim=1)[0]
 
-        predicted_class = int(
-            torch.argmax(probabilities).item()
-        )
+        fake_probability = float(probabilities[0].item())
+        real_probability = float(probabilities[1].item())
 
-        real_probability = float(probabilities[0].item())
-        fake_probability = float(probabilities[1].item())
+        predicted_class = int(torch.argmax(probabilities).item())
 
         return {
             "model": "CNN",
             "prediction": self.CLASS_NAMES[predicted_class],
             "class_id": predicted_class,
-            "real_probability": round(real_probability, 4),
+            "confidence": round(
+                float(probabilities[predicted_class].item()), 4
+            ),
             "fake_probability": round(fake_probability, 4),
-            "real_percentage": round(real_probability * 100, 2),
-            "fake_percentage": round(fake_probability * 100, 2)
+            "real_probability": round(real_probability, 4),
+            "fake_percentage": round(fake_probability * 100, 2),
+            "real_percentage": round(real_probability * 100, 2)
         }
