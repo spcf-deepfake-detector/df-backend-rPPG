@@ -860,3 +860,5 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+#python -m backend.detection.inference.cnn_inference --image "/home/macs/Downloads/real_and_fake_face/training_real/real_00022.jpg"
