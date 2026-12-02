@@ -10,7 +10,7 @@ import numpy as np
 import torch
 from facenet_pytorch import MTCNN
 
-from backend.models.cnn_model import CNNNetwork
+from models.cnn_model import CNNNetwork
 
 
 class CNNInference:

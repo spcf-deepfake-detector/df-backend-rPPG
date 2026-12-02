@@ -14,12 +14,12 @@ import torch
 
 from scipy.signal import resample
 
-from backend.detection.preprocessing.face_detection import FaceDetector
-from backend.detection.preprocessing.face_tracking import FaceTracker
-from backend.detection.preprocessing.rgb_extraction import RGBExtractor
-from backend.detection.preprocessing.rppg import pos_method
+from detection.preprocessing.face_detection import FaceDetector
+from detection.preprocessing.face_tracking import FaceTracker
+from detection.preprocessing.rgb_extraction import RGBExtractor
+from detection.preprocessing.rppg import pos_method
 
-from backend.models.rppg_model import RPPG1DCNN
+from models.rppg_model import RPPG1DCNN
 
 
 # =========================================================

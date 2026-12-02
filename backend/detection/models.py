@@ -32,11 +32,13 @@ class DetectionRecord(models.Model):
     REAL = 'real'
     FAKE = 'fake'
 
+    INCONCLUSIVE = 'inconclusive'
+
     MAIN_PREDICTION_CHOICES = [
         (REAL, 'Real'),
         (FAKE, 'Fake'),
+        (INCONCLUSIVE, 'Inconclusive'),
     ]
-
     # Fake content classifications
     FACE_SWAPPED = 'face_swapped'
     AI_GENERATED = 'ai_generated'
@@ -69,7 +71,8 @@ class DetectionRecord(models.Model):
 
     # IMPORTANT: Keep the original field name!
     uploaded_file = models.FileField(
-        upload_to=detection_upload_path
+        upload_to='uploads/',
+        max_length=255,
     )
 
     # Processing status
@@ -103,7 +106,7 @@ class DetectionRecord(models.Model):
 
     # Final detection result
     main_prediction = models.CharField(
-        max_length=10,
+        max_length=12,
         choices=MAIN_PREDICTION_CHOICES,
         null=True,
         blank=True
@@ -127,6 +130,11 @@ class DetectionRecord(models.Model):
 
     # Error information
     error_message = models.TextField(
+        null=True,
+        blank=True
+    )
+
+    model_results = models.JSONField(
         null=True,
         blank=True
     )

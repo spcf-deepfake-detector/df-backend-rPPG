@@ -24,6 +24,7 @@ class DetectionRecordSerializer(serializers.ModelSerializer):
             'cnn_score',
             'vit_score',
             'rppg_score',
+            'model_results',
 
             # Final detection result
             'main_prediction',
