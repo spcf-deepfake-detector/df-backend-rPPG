@@ -1,0 +1,80 @@
+#result_formatter.py
+
+# backend/detection/services/result_formatter.py
+
+
+def get_fake_score(result, key):
+    """
+    Extract a model fake probability as a percentage.
+    """
+
+    if not isinstance(result, dict):
+        return None
+
+    value = result.get(key)
+
+    if value is None:
+        return None
+
+    try:
+
+        return round(float(value) * 100, 2)
+
+    except (TypeError, ValueError):
+
+        return None
+
+
+def format_detection_result(result):
+    """
+    Prepare detection output for database storage.
+    """
+
+    model_results = result.get(
+        "model_results",
+        {}
+    )
+
+    cnn_result = model_results.get("cnn")
+
+    vit_result = model_results.get("vit")
+
+    rppg_result = model_results.get("rppg")
+
+    return {
+        "status": result.get("status"),
+
+        "file_type": result.get("file_type"),
+
+        "main_prediction": result.get("main_prediction"),
+
+        "fake_type": result.get("fake_type"),
+
+        "confidence": result.get("confidence"),
+
+        "cnn_score": get_fake_score(
+            cnn_result,
+            "fake_ratio"
+        ),
+
+        "vit_score": get_fake_score(
+            vit_result,
+            "fake_probability"
+        ),
+
+        "rppg_score": get_fake_score(
+            rppg_result,
+            "fake_probability"
+        ),
+
+        "model_results": model_results,
+
+        "model_errors": result.get(
+            "model_errors",
+            {}
+        ),
+
+        "fusion": result.get("fusion"),
+
+        "reason": result.get("reason"),
+    }
