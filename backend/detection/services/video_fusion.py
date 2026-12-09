@@ -8,6 +8,7 @@ from .image_fusion import safe_float
 def fuse_video_predictions(
     cnn_result,
     vit_result,
+    efficientnet_result,
     rppg_result
 ):
     """
@@ -18,6 +19,9 @@ def fuse_video_predictions(
 
     ViT:
         AI-generated visual evidence.
+
+    EfficientNet:
+        General REAL/FAKE visual evidence.
 
     rPPG:
         Physiological evidence only.
@@ -31,6 +35,11 @@ def fuse_video_predictions(
         vit_result.get("fake_probability")
     ) if vit_result else None
 
+    efficientnet_fake = safe_float(
+        efficientnet_result.get("fake_probability")
+    )  if efficientnet_result else None
+    
+
     rppg_fake = safe_float(
         rppg_result.get("fake_probability")
     ) if rppg_result else None
@@ -43,18 +52,20 @@ def fuse_video_predictions(
 
     cnn_available = cnn_fake is not None
     vit_available = vit_fake is not None
+    efficientnet_available = efficientnet_fake is not None
 
     # -----------------------------------------------------
     # VISUAL MODEL AVAILABILITY
     # -----------------------------------------------------
 
-    if not cnn_available and not vit_available:
+    if not cnn_available and not vit_available and not efficientnet_available:
 
         return {
             "main_prediction": "inconclusive",
             "fake_type": None,
             "confidence": None,
             "reason": "CNN and ViT predictions are unavailable.",
+            "reason": "CNN, ViT, and EfficientNet predictions are unavailable.",
             "rppg_support": rppg_result,
         }
 
@@ -70,6 +81,9 @@ def fuse_video_predictions(
         vit_available and vit_fake >= 0.5
     )
 
+    efficientnet_detected = (
+        efficientnet_available and efficientnet_fake >= 0.5
+    )
     # -----------------------------------------------------
     # BOTH VISUAL MODELS DETECT FAKE
     # -----------------------------------------------------
@@ -118,6 +132,20 @@ def fuse_video_predictions(
             "rppg_support": rppg_result,
         }
 
+    # -----------------------------------------------------
+    # EfficientNet DETECTS FAKE
+    # -----------------------------------------------------
+
+    if efficientnet_detected:
+
+        return{
+            "main_prediction": "fake",
+            "fake_type": "unknown",
+            "confidence": efficientnet_fake * 100,
+            "reason": "EfficientNet detected visual evidence of fake content.",
+            "rppg_support":rppg_result,
+        }
+        
     # -----------------------------------------------------
     # VISUAL MODELS PREDICT REAL
     # -----------------------------------------------------
