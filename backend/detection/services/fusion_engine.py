@@ -14,10 +14,10 @@ def run_detection(file_path):
     Execute the complete FALSEFACET detection pipeline.
 
     Images:
-        CNN + ViT
+        CNN + ViT + EfficientNet
 
     Videos:
-        CNN + ViT + rPPG
+        CNN + ViT + + EfficientNet + rPPG
     """
 
     # -----------------------------------------------------
@@ -43,6 +43,8 @@ def run_detection(file_path):
 
     vit_result = model_results["vit"]
 
+    efficientnet_result = model_results["efficientnet"]
+
     rppg_result = model_results["rppg"]
 
     # -----------------------------------------------------
@@ -53,7 +55,8 @@ def run_detection(file_path):
 
         fusion_result = fuse_image_predictions(
             cnn_result,
-            vit_result
+            vit_result,
+            efficientnet_result
         )
 
     else:
@@ -61,6 +64,7 @@ def run_detection(file_path):
         fusion_result = fuse_video_predictions(
             cnn_result,
             vit_result,
+            efficientnet_result,
             rppg_result
         )
 
