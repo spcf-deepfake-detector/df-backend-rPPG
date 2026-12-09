@@ -1,25 +1,29 @@
-#image_fusion.py
-
 # backend/detection/services/image_fusion.py
 
 
 def safe_float(value):
-
     try:
-
         if value is None:
             return None
 
-        return float(value)
+        value = float(value)
+
+        if not 0 <= value <= 1:
+            return None
+
+        return value
 
     except (TypeError, ValueError):
-
         return None
 
 
-def fuse_image_predictions(cnn_result, vit_result):
+def fuse_image_predictions(
+    cnn_result,
+    vit_result,
+    efficientnet_result=None
+):
     """
-    Combine CNN and ViT image predictions.
+    Combine CNN, ViT, and EfficientNet image predictions.
 
     CNN:
         Face-swap evidence.
@@ -27,9 +31,16 @@ def fuse_image_predictions(cnn_result, vit_result):
     ViT:
         AI-generated image evidence.
 
-    This is an initial rule-based fusion strategy,
-    not a statistically calibrated classifier.
+    EfficientNet:
+        General REAL/FAKE visual evidence.
+
+    Uses probability averaging as an initial fusion strategy.
+    This is not yet a statistically calibrated classifier.
     """
+
+    # -----------------------------------------------------
+    # GET MODEL PROBABILITIES
+    # -----------------------------------------------------
 
     cnn_fake = safe_float(
         cnn_result.get("fake_ratio")
@@ -39,121 +50,129 @@ def fuse_image_predictions(cnn_result, vit_result):
         vit_result.get("fake_probability")
     ) if vit_result else None
 
-    cnn_available = cnn_fake is not None
+    efficientnet_fake = safe_float(
+        efficientnet_result.get("fake_probability")
+    ) if efficientnet_result else None
 
-    vit_available = vit_fake is not None
+    # -----------------------------------------------------
+    # COLLECT AVAILABLE MODELS
+    # -----------------------------------------------------
+
+    model_scores = {}
+
+    if cnn_fake is not None:
+        model_scores["CNN"] = cnn_fake
+
+    if vit_fake is not None:
+        model_scores["ViT"] = vit_fake
+
+    if efficientnet_fake is not None:
+        model_scores["EfficientNet"] = efficientnet_fake
+
+    available_models = len(model_scores)
 
     # -----------------------------------------------------
     # CHECK MODEL AVAILABILITY
     # -----------------------------------------------------
 
-    if not cnn_available and not vit_available:
+    if available_models < 2:
 
         return {
             "main_prediction": "inconclusive",
             "fake_type": None,
             "confidence": None,
-            "reason": "Both CNN and ViT predictions are unavailable.",
+            "combined_fake_probability": None,
+            "model_probabilities": model_scores,
+            "reason": (
+                "At least two visual models are required "
+                "for image fusion."
+            ),
         }
 
     # -----------------------------------------------------
-    # CNN ONLY
+    # CALCULATE COMBINED FAKE PROBABILITY
     # -----------------------------------------------------
 
-    if cnn_available and not vit_available:
+    combined_fake = (
+        sum(model_scores.values()) / available_models
+    )
 
-        if cnn_fake >= 0.5:
-
-            return {
-                "main_prediction": "fake",
-                "fake_type": "face_swapped",
-                "confidence": cnn_fake * 100,
-                "reason": "CNN detected face-swap evidence. ViT was unavailable.",
-            }
-
-        return {
-            "main_prediction": "inconclusive",
-            "fake_type": None,
-            "confidence": None,
-            "reason": "CNN did not detect a face swap, but ViT was unavailable.",
-        }
+    combined_real = 1 - combined_fake
 
     # -----------------------------------------------------
-    # VIT ONLY
+    # FINAL PREDICTION
     # -----------------------------------------------------
 
-    if vit_available and not cnn_available:
+    if combined_fake >= 0.70:
 
-        if vit_fake >= 0.5:
+        main_prediction = "fake"
 
-            return {
-                "main_prediction": "fake",
-                "fake_type": "ai_generated",
-                "confidence": vit_fake * 100,
-                "reason": "ViT detected AI-generated image evidence. CNN was unavailable.",
-            }
+        confidence = combined_fake * 100
 
-        return {
-            "main_prediction": "inconclusive",
-            "fake_type": None,
-            "confidence": None,
-            "reason": "ViT did not detect AI-generated evidence, but CNN was unavailable.",
-        }
+        reason = (
+            "Combined visual model evidence indicates fake content."
+        )
+
+    elif combined_fake <= 0.30:
+
+        main_prediction = "real"
+
+        confidence = combined_real * 100
+
+        reason = (
+            "Combined visual model evidence indicates real content."
+        )
+
+    else:
+
+        main_prediction = "inconclusive"
+
+        confidence = None
+
+        reason = (
+            "Visual models produced uncertain or conflicting evidence."
+        )
 
     # -----------------------------------------------------
-    # BOTH MODELS AVAILABLE
+    # DETERMINE FAKE SUBTYPE
     # -----------------------------------------------------
 
-    cnn_detected = cnn_fake >= 0.5
+    fake_type = None
 
-    vit_detected = vit_fake >= 0.5
+    if main_prediction == "fake":
 
-    # Both detect fake
+        subtype_scores = {}
 
-    if cnn_detected and vit_detected:
+        if cnn_fake is not None:
+            subtype_scores["face_swapped"] = cnn_fake
 
-        if cnn_fake >= vit_fake:
+        if vit_fake is not None:
+            subtype_scores["ai_generated"] = vit_fake
 
-            fake_type = "face_swapped"
+        # EfficientNet does not determine the subtype.
+        if subtype_scores:
 
-        else:
+            strongest_subtype = max(
+                subtype_scores,
+                key=subtype_scores.get
+            )
 
-            fake_type = "ai_generated"
+            if subtype_scores[strongest_subtype] >= 0.50:
+                fake_type = strongest_subtype
 
-        return {
-            "main_prediction": "fake",
-            "fake_type": fake_type,
-            "confidence": max(cnn_fake, vit_fake) * 100,
-            "reason": "Both CNN and ViT detected fake-content evidence.",
-        }
-
-    # CNN detects fake only
-
-    if cnn_detected:
-
-        return {
-            "main_prediction": "fake",
-            "fake_type": "face_swapped",
-            "confidence": cnn_fake * 100,
-            "reason": "CNN detected face-swap evidence while ViT predicted real.",
-        }
-
-    # ViT detects fake only
-
-    if vit_detected:
-
-        return {
-            "main_prediction": "fake",
-            "fake_type": "ai_generated",
-            "confidence": vit_fake * 100,
-            "reason": "ViT detected AI-generated evidence while CNN predicted real.",
-        }
-
-    # Both predict real
+    # -----------------------------------------------------
+    # RETURN FINAL RESULT
+    # -----------------------------------------------------
 
     return {
-        "main_prediction": "real",
-        "fake_type": None,
-        "confidence": (1 - max(cnn_fake, vit_fake)) * 100,
-        "reason": "Both CNN and ViT predicted real.",
+        "main_prediction": main_prediction,
+        "fake_type": fake_type,
+        "confidence": confidence,
+
+        "combined_fake_probability": combined_fake * 100,
+        "combined_real_probability": combined_real * 100,
+
+        "model_probabilities": model_scores,
+
+        "reason": reason,
     }
