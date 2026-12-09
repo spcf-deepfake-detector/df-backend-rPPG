@@ -381,8 +381,20 @@ if __name__ == "__main__":
     else:
         result = model.predict_video(args.video)
 
-    print("\n[EfficientNet RESULT]")
-    print(json.dumps(result, indent=4))
+    if args.video:
+
+        print("\n========== EfficientNet VIDEO RESULT ==========")
+
+        print(f"REAL ACCURACY: {result['real_probability'] * 100:.2f}%")
+        print(f"FAKE ACCURACY: {result['fake_probability'] * 100:.2f}%")
+
+        print("-----------------------------------------------")
+        print(f"FINAL PREDICTION: {result['prediction']}")
+        print("================================================")
+
+    else:
+        print("\n[EfficientNet IMAGE RESULT]")
+        print(json.dumps(result, indent=4))
 
 # python -m detection.inference.efficientnet_inference --image "/home/macs/Downloads/real_and_fake_face/training_real/real_00022.jpg"
 # python -m detection.inference.efficientnet_inference --video "/home/macs/Downloads/deepfake_video.mp4"
