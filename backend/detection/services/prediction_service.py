@@ -8,6 +8,7 @@ from pathlib import Path
 
 from detection.inference.cnn_inference import CNNInference
 from detection.inference.vit_inference import ViTInference
+from detection.inference.efficientnet_inference import EfficientNetInference
 from detection.inference.rppg_inference import run_inference
 
 
@@ -24,6 +25,9 @@ class PredictionService:
     ViT:
         Images and videos.
 
+    EfficientNet:
+        Images and videos.
+
     rPPG:
         Videos only.
     """
@@ -32,6 +36,7 @@ class PredictionService:
 
         self.cnn = None
         self.vit = None
+        self.efficientnet = None
 
     # =====================================================
     # LOAD CNN
@@ -64,6 +69,24 @@ class PredictionService:
             logger.info("ViT loaded successfully.")
 
         return self.vit
+
+
+    # =====================================================
+    # LOAD EfficientNet
+    # =====================================================
+    
+
+    def load_efficientnet(self):
+
+        if self.efficientnet is None:
+
+            logger.info("Loading EfficientNet model...")
+
+            self.efficientnet = EfficientNetInference()
+
+            logger.info("EfficientNet loaded successfully.")
+
+        return self.efficientnet
 
     # =====================================================
     # CNN PREDICTION
@@ -103,6 +126,24 @@ class PredictionService:
         )
 
     # =====================================================
+    # EfficientNet PREDICTION
+    # =====================================================
+
+    def predict_efficientnet(self, file_path, media_type):
+
+        model = self.load_efficientnet()
+
+        if media_type == "image":
+
+            return model.predict_image(
+                file_path
+            )
+        return model.predict_video(
+            file_path,
+            sample_rate=10
+        )
+
+    # =====================================================
     # rPPG PREDICTION
     # =====================================================
 
@@ -123,6 +164,7 @@ class PredictionService:
         results = {
             "cnn": None,
             "vit": None,
+            "efficientnet": None,
             "rppg": None,
         }
 
@@ -165,6 +207,24 @@ class PredictionService:
             logger.exception("ViT inference failed.")
 
             errors["vit"] = str(error)
+
+        # ------------------------------------------------
+        # EfficientNet
+        # -------------------------------------------------
+
+        try:
+            logger.info("Running EfficientNet inference...")
+
+            results["efficientnet"] = self.predict_efficientnet(
+                file_path,
+                media_type
+            )
+
+        except Exception as error:
+
+            logger.exception("EfficientNet inference failed.")
+
+            errors["efficientnet"] = str(error)
 
         # -------------------------------------------------
         # rPPG - VIDEO ONLY
