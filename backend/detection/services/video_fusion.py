@@ -156,7 +156,7 @@ def fuse_video_predictions(
             "main_prediction": "inconclusive",
             "fake_type": None,
             "confidence": None,
-            "reason": "Only one visual model was available and it predicted real.",
+            "reason": "Only one visual model was available and it predicted ? .",
             "rppg_support": rppg_result,
         }
 
