@@ -39,6 +39,8 @@ def format_detection_result(result):
 
     vit_result = model_results.get("vit")
 
+    efficientnet_result = model_results.get("efficientnet")
+
     rppg_result = model_results.get("rppg")
 
     return {
@@ -59,6 +61,11 @@ def format_detection_result(result):
 
         "vit_score": get_fake_score(
             vit_result,
+            "fake_probability"
+        ),
+
+        "efficientnet_score": get_fake_score(
+            efficientnet_result,
             "fake_probability"
         ),
 
