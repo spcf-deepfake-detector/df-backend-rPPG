@@ -438,6 +438,11 @@ def prepare_pos_window(rgb_window, fps):
 # MODEL PREDICTION
 # =========================================================
 
+
+# =========================================================
+# MODEL PREDICTION
+# =========================================================
+
 def predict_window(model, signal, device):
     """
     Predict one rPPG signal window.
@@ -488,12 +493,11 @@ def predict_window(model, signal, device):
     )
 
     return {
+        "status": "completed",
         "prediction": prediction,
-        "label": predicted_label,
-        "fake_probability": float(fake_probability),
-        "real_probability": float(real_probability)
+        "real_probability": real_probability,
+        "fake_probability": fake_probability,
     }
-
 
 # =========================================================
 # PREPROCESSING COMPONENT CLEANUP
