@@ -1,7 +1,18 @@
 # backend/detection/services/image_fusion.py
 
 
+
 def safe_float(value):
+    """
+    Safely convert a probability into a float.
+
+    Expected range:
+        0.0 = 0% FAKE
+        1.0 = 100% FAKE
+
+    Returns None if the value is invalid.
+    """
+
     try:
         if value is None:
             return None
@@ -26,20 +37,27 @@ def fuse_image_predictions(
     Combine CNN, ViT, and EfficientNet image predictions.
 
     CNN:
-        Face-swap evidence.
+        Visual REAL/FAKE evidence.
 
     ViT:
-        AI-generated image evidence.
+        Visual REAL/FAKE evidence.
 
     EfficientNet:
-        General REAL/FAKE visual evidence.
+        Visual REAL/FAKE evidence.
 
-    Uses probability averaging as an initial fusion strategy.
-    This is not yet a statistically calibrated classifier.
+    All model probabilities must represent FAKE probability.
+
+    Fusion strategy:
+        Equal probability averaging.
+
+    Thresholds:
+        >= 0.70 = FAKE
+        <= 0.30 = REAL
+        Between = INCONCLUSIVE
     """
 
     # -----------------------------------------------------
-    # GET MODEL PROBABILITIES
+    # 1. GET MODEL FAKE PROBABILITIES
     # -----------------------------------------------------
 
     cnn_fake = safe_float(
@@ -55,7 +73,7 @@ def fuse_image_predictions(
     ) if efficientnet_result else None
 
     # -----------------------------------------------------
-    # COLLECT AVAILABLE MODELS
+    # 2. COLLECT AVAILABLE MODEL PROBABILITIES
     # -----------------------------------------------------
 
     model_scores = {}
@@ -72,35 +90,46 @@ def fuse_image_predictions(
     available_models = len(model_scores)
 
     # -----------------------------------------------------
-    # CHECK MODEL AVAILABILITY
+    # 3. CHECK MODEL AVAILABILITY
     # -----------------------------------------------------
 
-    if available_models < 2:
+    # All three visual models are required.
+
+    if available_models < 3:
 
         return {
             "main_prediction": "inconclusive",
             "fake_type": None,
             "confidence": None,
             "combined_fake_probability": None,
-            "model_probabilities": model_scores,
+            "combined_real_probability": None,
+
+            "model_probabilities": {
+                name: score * 100
+                for name, score in model_scores.items()
+            },
+
             "reason": (
-                "At least two visual models are required "
+                "All three visual models (CNN, ViT, and "
+                "EfficientNet) must provide valid probabilities "
                 "for image fusion."
             ),
         }
 
     # -----------------------------------------------------
-    # CALCULATE COMBINED FAKE PROBABILITY
+    # 4. CALCULATE COMBINED FAKE PROBABILITY
     # -----------------------------------------------------
 
     combined_fake = (
-        sum(model_scores.values()) / available_models
-    )
+        cnn_fake
+        + vit_fake
+        + efficientnet_fake
+    ) / 3
 
-    combined_real = 1 - combined_fake
+    combined_real = 1.0 - combined_fake
 
     # -----------------------------------------------------
-    # FINAL PREDICTION
+    # 5. DETERMINE FINAL PREDICTION
     # -----------------------------------------------------
 
     if combined_fake >= 0.70:
@@ -110,7 +139,8 @@ def fuse_image_predictions(
         confidence = combined_fake * 100
 
         reason = (
-            "Combined visual model evidence indicates fake content."
+            "Combined visual evidence from CNN, ViT, "
+            "and EfficientNet indicates fake content."
         )
 
     elif combined_fake <= 0.30:
@@ -120,7 +150,8 @@ def fuse_image_predictions(
         confidence = combined_real * 100
 
         reason = (
-            "Combined visual model evidence indicates real content."
+            "Combined visual evidence from CNN, ViT, "
+            "and EfficientNet indicates real content."
         )
 
     else:
@@ -130,38 +161,21 @@ def fuse_image_predictions(
         confidence = None
 
         reason = (
-            "Visual models produced uncertain or conflicting evidence."
+            "The combined visual model probabilities are "
+            "uncertain or conflicting."
         )
 
     # -----------------------------------------------------
-    # DETERMINE FAKE SUBTYPE
+    # 6. DETERMINE FAKE SUBTYPE
     # -----------------------------------------------------
+
+    # General REAL/FAKE probabilities cannot reliably
+    # identify face-swapped or AI-generated content.
 
     fake_type = None
 
-    if main_prediction == "fake":
-
-        subtype_scores = {}
-
-        if cnn_fake is not None:
-            subtype_scores["face_swapped"] = cnn_fake
-
-        if vit_fake is not None:
-            subtype_scores["ai_generated"] = vit_fake
-
-        # EfficientNet does not determine the subtype.
-        if subtype_scores:
-
-            strongest_subtype = max(
-                subtype_scores,
-                key=subtype_scores.get
-            )
-
-            if subtype_scores[strongest_subtype] >= 0.50:
-                fake_type = strongest_subtype
-
     # -----------------------------------------------------
-    # RETURN FINAL RESULT
+    # 7. RETURN FINAL IMAGE FUSION RESULT
     # -----------------------------------------------------
 
     return {
@@ -172,7 +186,11 @@ def fuse_image_predictions(
         "combined_fake_probability": combined_fake * 100,
         "combined_real_probability": combined_real * 100,
 
-        "model_probabilities": model_scores,
+        "model_probabilities": {
+            "CNN": cnn_fake * 100,
+            "ViT": vit_fake * 100,
+            "EfficientNet": efficientnet_fake * 100,
+        },
 
         "reason": reason,
     }
