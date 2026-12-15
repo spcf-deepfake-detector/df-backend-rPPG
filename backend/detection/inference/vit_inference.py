@@ -17,13 +17,11 @@ from PIL import Image, ImageDraw, ImageFont
 # PROJECT PATHS AND IMPORTS
 # ============================================================
 
-# Repository root:
-# df-backend-rPPG/
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
+BACKEND_ROOT = PROJECT_ROOT / "backend"
 
-# Make the repository root available for imports.
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+if str(BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(BACKEND_ROOT))
 
 from models.vit_model import ViTModel
 
@@ -36,18 +34,16 @@ class ViTInference:
     """
     FALSEFACET Vision Transformer Inference.
 
-    Uses the existing trained ViT checkpoint.
-
-    Expected class mapping in ViTModel:
-        Class 0 = REAL
-        Class 1 = FAKE
+    Class mapping:
+        0 = REAL
+        1 = FAKE
 
     Supports:
         - Single image inference
         - Video inference
         - Frame sampling
         - Probability aggregation
-        - Optional prediction visualization
+        - Prediction visualization
         - JSON output
     """
 
@@ -59,23 +55,13 @@ class ViTInference:
     }
 
     SUPPORTED_IMAGE_EXTENSIONS = {
-        ".jpg",
-        ".jpeg",
-        ".png",
-        ".bmp",
-        ".webp",
-        ".tif",
-        ".tiff",
+        ".jpg", ".jpeg", ".png", ".bmp",
+        ".webp", ".tif", ".tiff",
     }
 
     SUPPORTED_VIDEO_EXTENSIONS = {
-        ".mp4",
-        ".avi",
-        ".mov",
-        ".mkv",
-        ".webm",
-        ".mpeg",
-        ".mpg",
+        ".mp4", ".avi", ".mov", ".mkv",
+        ".webm", ".mpeg", ".mpg",
     }
 
     def __init__(
@@ -84,16 +70,19 @@ class ViTInference:
         device=None,
         output_dir=None,
     ):
+
         self.project_root = PROJECT_ROOT
 
         self.checkpoint_path = (
             Path(checkpoint_path)
             if checkpoint_path
-            else self.project_root
-            / "models"
-            / "vit"
-            / "checkpoints"
-            / "vit_best.pt"
+            else (
+                self.project_root
+                / "models"
+                / "vit"
+                / "checkpoints"
+                / "vit_best.pt"
+            )
         )
 
         self.output_dir = (
@@ -119,7 +108,7 @@ class ViTInference:
                 "CUDA was requested but is not available."
             )
 
-        if not self.checkpoint_path.exists():
+        if not self.checkpoint_path.is_file():
             raise FileNotFoundError(
                 f"ViT checkpoint not found: {self.checkpoint_path}"
             )
@@ -140,30 +129,67 @@ class ViTInference:
         )
 
         self.model = self.model_wrapper.model
+        self.model.to(self.device)
         self.model.eval()
 
         print("ViT model loaded successfully.")
         print("=" * 60 + "\n")
 
     # ========================================================
-    # IMAGE VALIDATION
+    # IMAGE VALIDATION AND CONVERSION
     # ========================================================
 
     @staticmethod
     def validate_image_path(image_path):
+
         image_path = Path(image_path)
 
-        if not image_path.exists():
+        if not image_path.is_file():
             raise FileNotFoundError(
                 f"Image not found: {image_path}"
             )
 
-        if image_path.suffix.lower() not in ViTInference.SUPPORTED_IMAGE_EXTENSIONS:
+        if (
+            image_path.suffix.lower()
+            not in ViTInference.SUPPORTED_IMAGE_EXTENSIONS
+        ):
             raise ValueError(
                 f"Unsupported image format: {image_path.suffix}"
             )
 
         return image_path
+
+    @staticmethod
+    def _to_pil_image(image):
+        """
+        Converts supported image inputs into RGB PIL images.
+
+        NumPy arrays are assumed to be RGB.
+        OpenCV video frames are converted to RGB before calling
+        this method.
+        """
+
+        if isinstance(image, (str, Path)):
+
+            with Image.open(image) as opened_image:
+                return opened_image.convert("RGB")
+
+        if isinstance(image, np.ndarray):
+
+            if image.size == 0:
+                raise ValueError("Received an empty image array.")
+
+            if image.dtype != np.uint8:
+                image = np.clip(image, 0, 255).astype(np.uint8)
+
+            return Image.fromarray(image).convert("RGB")
+
+        if isinstance(image, Image.Image):
+            return image.convert("RGB")
+
+        raise TypeError(
+            "Image must be a path, NumPy array, or PIL Image."
+        )
 
     # ========================================================
     # IMAGE PREPROCESSING
@@ -173,26 +199,33 @@ class ViTInference:
         """
         Uses the preprocessing pipeline defined in ViTModel.
 
-        This is important because inference preprocessing must
-        remain consistent with the preprocessing used during
-        model training and validation.
+        Do not introduce a separate normalization pipeline here.
+        Training and inference preprocessing must remain consistent.
         """
 
-        if isinstance(image, (str, Path)):
-            image = Image.open(image).convert("RGB")
+        image = self._to_pil_image(image)
 
-        elif isinstance(image, np.ndarray):
-            image = Image.fromarray(image).convert("RGB")
+        tensor = self.model_wrapper.preprocess_image(image)
 
-        elif isinstance(image, Image.Image):
-            image = image.convert("RGB")
-
-        else:
+        if not isinstance(tensor, torch.Tensor):
             raise TypeError(
-                "Image must be a path, NumPy array, or PIL Image."
+                "ViTModel.preprocess_image() must return a PyTorch tensor."
             )
 
-        return self.model_wrapper.preprocess_image(image)
+        if tensor.ndim == 3:
+            tensor = tensor.unsqueeze(0)
+
+        if tensor.ndim != 4:
+            raise ValueError(
+                f"Unexpected image tensor shape: {tuple(tensor.shape)}"
+            )
+
+        if tensor.shape[0] != 1:
+            raise ValueError(
+                "Single-image inference expects a batch size of 1."
+            )
+
+        return tensor.to(self.device)
 
     # ========================================================
     # SINGLE IMAGE PREDICTION
@@ -200,93 +233,112 @@ class ViTInference:
 
     def _predict(self, image):
         """
-        Performs inference on one image.
+        Runs one image directly through the loaded ViT model.
 
-        The ViTModel wrapper handles:
-            - Image preprocessing
-            - Model forward pass
-            - Softmax probability calculation
+        Class mapping:
+            0 = REAL
+            1 = FAKE
 
-        This method validates and standardizes its output.
+        The final probabilities are calculated directly from
+        the model logits using softmax.
         """
 
-        if isinstance(image, (str, Path)):
-            image = Image.open(image).convert("RGB")
+        image = self._to_pil_image(image)
 
-        elif isinstance(image, np.ndarray):
-            image = Image.fromarray(image).convert("RGB")
+        # ----------------------------------------------------
+        # 1. Apply the existing ViT preprocessing
+        # ----------------------------------------------------
 
-        elif isinstance(image, Image.Image):
-            image = image.convert("RGB")
+        input_tensor = self.preprocess_image(image)
 
-        else:
-            raise TypeError("Unsupported image input.")
-
-        image = image.convert("RGB")
+        # ----------------------------------------------------
+        # 2. Run the trained model
+        # ----------------------------------------------------
 
         with torch.inference_mode():
-            result = self.model_wrapper.predict(image)
 
-        # Read class ID from the model wrapper.
-        class_id = int(result["class_id"])
-
-        if class_id not in self.LABELS:
-            raise ValueError(
-                f"Unexpected class ID returned by model: {class_id}"
+            outputs = self.model(
+                pixel_values=input_tensor
             )
 
-        # Read probabilities.
-        real_probability = float(
-            result["real_probability"]
-        )
+            logits = outputs.logits
 
-        fake_probability = float(
-            result["fake_probability"]
-        )
+            if logits.ndim != 2:
+                raise ValueError(
+                    f"Unexpected ViT logits shape: {tuple(logits.shape)}"
+                )
 
-        probabilities = np.array(
-            [
-                real_probability,
-                fake_probability,
-            ],
-            dtype=np.float64,
-        )
+            if logits.shape[0] != 1 or logits.shape[1] != 2:
+                raise ValueError(
+                    "ViT must return logits with shape [1, 2]. "
+                    f"Received: {tuple(logits.shape)}"
+                )
 
-        # Validate probabilities.
+            # Calculate probabilities from the original logits.
+            probabilities = torch.softmax(
+                logits.float(),
+                dim=1,
+            )[0]
+
+        # ----------------------------------------------------
+        # 3. Convert probabilities to CPU values
+        # ----------------------------------------------------
+
+        probabilities = probabilities.detach().cpu().numpy()
+
         if not np.all(np.isfinite(probabilities)):
             raise ValueError(
-                "Model returned invalid probabilities."
+                "ViT returned invalid probabilities."
             )
 
         if np.any(probabilities < 0) or np.any(probabilities > 1):
             raise ValueError(
-                "Model probabilities are outside the valid range."
+                "ViT probabilities are outside the valid range."
             )
 
         probability_sum = float(probabilities.sum())
 
         if probability_sum <= 0:
             raise ValueError(
-                "Model returned a zero probability sum."
+                "ViT returned an invalid probability sum."
             )
 
-        # Normalize probabilities to avoid numerical inconsistencies.
-        probabilities /= probability_sum
+        # Normalize to ensure the probabilities sum to 1.
+        probabilities = probabilities / probability_sum
+
+        # ----------------------------------------------------
+        # 4. Determine the predicted class
+        # ----------------------------------------------------
+
+        class_id = int(np.argmax(probabilities))
+
+        if class_id not in self.LABELS:
+            raise ValueError(
+                f"Unexpected class ID: {class_id}"
+            )
+
+        prediction = self.LABELS[class_id]
+
+        # ----------------------------------------------------
+        # 5. Extract semantic probabilities
+        # ----------------------------------------------------
+
+        # Preserve the trained class mapping:
+        # Index 0 = REAL
+        # Index 1 = FAKE
 
         real_probability = float(probabilities[0])
         fake_probability = float(probabilities[1])
 
-        # Determine prediction directly from the probabilities.
-        predicted_class = int(np.argmax(probabilities))
-        prediction = self.LABELS[predicted_class]
+        confidence = float(probabilities[class_id])
 
-        confidence = float(
-            probabilities[predicted_class]
-        )
+        # ----------------------------------------------------
+        # 6. Return prediction
+        # ----------------------------------------------------
 
         return {
             "prediction": prediction,
-            "class_id": predicted_class,
+            "class_id": class_id,
             "confidence": confidence,
 
             "real_probability": real_probability,
@@ -308,20 +360,8 @@ class ViTInference:
         result,
         output_path,
     ):
-        """
-        Creates a simple prediction visualization.
 
-        This visualization does not affect model predictions.
-        """
-
-        if isinstance(image, (str, Path)):
-            image = Image.open(image).convert("RGB")
-
-        elif isinstance(image, np.ndarray):
-            image = Image.fromarray(image).convert("RGB")
-
-        image = image.convert("RGB")
-
+        image = self._to_pil_image(image)
         image.thumbnail((700, 700))
 
         panel_width = 700
@@ -376,6 +416,7 @@ class ViTInference:
         )
 
         output_path = Path(output_path)
+
         output_path.parent.mkdir(
             parents=True,
             exist_ok=True,
@@ -394,17 +435,20 @@ class ViTInference:
         image_path,
         save_visualization=True,
     ):
+
         image_path = self.validate_image_path(image_path)
 
         print(f"Analyzing image: {image_path}")
 
-        image = Image.open(image_path).convert("RGB")
+        with Image.open(image_path) as opened_image:
+            image = opened_image.convert("RGB")
 
         result = self._predict(image)
 
         visualization_path = None
 
         if save_visualization:
+
             visualization_path = (
                 self.output_dir
                 / f"{image_path.stem}_vit_result.jpg"
@@ -416,7 +460,7 @@ class ViTInference:
                 output_path=visualization_path,
             )
 
-        output = {
+        return {
             "model": "ViT",
 
             "file_type": "image",
@@ -439,8 +483,6 @@ class ViTInference:
             "status": "completed",
         }
 
-        return output
-
     # ========================================================
     # VIDEO INFERENCE
     # ========================================================
@@ -458,24 +500,25 @@ class ViTInference:
         sample_rate:
             Analyze every Nth frame.
 
-        Example:
-            sample_rate=10 means analyze every 10th frame.
+        Video-level probabilities:
+            Average the sampled frame probabilities.
 
-        Video-level probabilities are calculated by averaging
-        the sampled frame probabilities.
-
-        The final classification is based on the averaged
-        probabilities, not simply the number of frame labels.
+        Class mapping:
+            0 = REAL
+            1 = FAKE
         """
 
         video_path = Path(video_path)
 
-        if not video_path.exists():
+        if not video_path.is_file():
             raise FileNotFoundError(
                 f"Video not found: {video_path}"
             )
 
-        if video_path.suffix.lower() not in self.SUPPORTED_VIDEO_EXTENSIONS:
+        if (
+            video_path.suffix.lower()
+            not in self.SUPPORTED_VIDEO_EXTENSIONS
+        ):
             raise ValueError(
                 f"Unsupported video format: {video_path.suffix}"
             )
@@ -483,6 +526,11 @@ class ViTInference:
         if sample_rate < 1:
             raise ValueError(
                 "sample_rate must be at least 1."
+            )
+
+        if max_frames is not None and max_frames < 1:
+            raise ValueError(
+                "max_frames must be at least 1."
             )
 
         cap = cv2.VideoCapture(str(video_path))
@@ -508,6 +556,9 @@ class ViTInference:
         real_probabilities = []
         fake_probabilities = []
 
+        real_frame_count = 0
+        fake_frame_count = 0
+
         frame_index = 0
         analyzed_frames = 0
 
@@ -517,6 +568,7 @@ class ViTInference:
         print(f"Sample rate: Every {sample_rate} frames")
 
         try:
+
             while True:
 
                 success, frame = cap.read()
@@ -524,19 +576,17 @@ class ViTInference:
                 if not success:
                     break
 
-                # Analyze only selected frames.
                 if frame_index % sample_rate == 0:
 
-                    # OpenCV uses BGR.
-                    # Convert to RGB before passing to PIL.
+                    # OpenCV frames are BGR.
+                    # Convert them to RGB before inference.
+
                     rgb_frame = cv2.cvtColor(
                         frame,
                         cv2.COLOR_BGR2RGB,
                     )
 
-                    pil_image = Image.fromarray(
-                        rgb_frame
-                    )
+                    pil_image = Image.fromarray(rgb_frame)
 
                     result = self._predict(pil_image)
 
@@ -548,9 +598,19 @@ class ViTInference:
                         result["fake_probability"]
                     )
 
+                    # Count each frame according to its actual
+                    # predicted class, not separate probability
+                    # threshold comparisons.
+
+                    if result["class_id"] == 0:
+                        real_frame_count += 1
+                    else:
+                        fake_frame_count += 1
+
                     analyzed_frames += 1
 
                     if save_frame_analyses:
+
                         frame_results.append({
                             "frame_number": frame_index,
                             "prediction": result["prediction"],
@@ -561,6 +621,7 @@ class ViTInference:
                         })
 
                     if analyzed_frames % 10 == 0:
+
                         print(
                             f"Analyzed {analyzed_frames} frames..."
                         )
@@ -593,13 +654,15 @@ class ViTInference:
             np.mean(fake_probabilities)
         )
 
-        # Normalize the aggregated probabilities.
         probability_sum = (
             average_real_probability
             + average_fake_probability
         )
 
-        if probability_sum <= 0:
+        if (
+            not np.isfinite(probability_sum)
+            or probability_sum <= 0
+        ):
             raise ValueError(
                 "Invalid aggregated video probabilities."
             )
@@ -615,6 +678,9 @@ class ViTInference:
             dtype=np.float64,
         )
 
+        # Class 0 = REAL
+        # Class 1 = FAKE
+
         predicted_class = int(
             np.argmax(video_probabilities)
         )
@@ -625,16 +691,6 @@ class ViTInference:
             video_probabilities[predicted_class]
         )
 
-        real_frame_count = sum(
-            1 for probability in real_probabilities
-            if probability >= 0.5
-        )
-
-        fake_frame_count = sum(
-            1 for probability in fake_probabilities
-            if probability > 0.5
-        )
-
         fake_frame_ratio = (
             fake_frame_count / analyzed_frames
         )
@@ -643,7 +699,7 @@ class ViTInference:
             real_frame_count / analyzed_frames
         )
 
-        output = {
+        return {
             "model": "ViT",
 
             "file_type": "video",
@@ -681,8 +737,6 @@ class ViTInference:
 
             "status": "completed",
         }
-
-        return output
 
 
 # ============================================================
