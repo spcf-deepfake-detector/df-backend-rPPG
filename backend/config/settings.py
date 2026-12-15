@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 
+
 # =====================================================
 # BASE DIRECTORY
 # =====================================================
@@ -117,8 +118,16 @@ ASGI_APPLICATION = 'config.asgi.application'
 
 DATABASES = {
     'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+        'ENGINE': 'django.db.backends.mysql',
+        'NAME': 'df-backend',
+        'USER': 'root',
+        'PASSWORD': 'lerd',
+        'HOST': '127.0.0.1',
+        'PORT': '3306',
+
+        'OPTIONS':{
+            'charset': 'utf8mb4',
+        }
     }
 }
 
