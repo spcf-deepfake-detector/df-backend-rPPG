@@ -17,7 +17,7 @@ def run_detection(file_path):
         CNN + ViT + EfficientNet
 
     Videos:
-        CNN + ViT + + EfficientNet + rPPG
+        CNN + ViT + EfficientNet + rPPG
     """
 
     # -----------------------------------------------------
