@@ -24,6 +24,11 @@ def fuse_video_predictions(
     rPPG:
         Supporting physiological REAL/FAKE evidence.
         It does not independently determine the final prediction.
+
+    Final decision:
+        Combined REAL > Combined FAKE = REAL
+        Combined FAKE > Combined REAL = FAKE
+        Equal probabilities = INCONCLUSIVE
     """
 
     # -----------------------------------------------------
@@ -108,24 +113,24 @@ def fuse_video_predictions(
     # 5. DETERMINE MAIN PREDICTION
     # -----------------------------------------------------
 
-    if combined_fake >= 0.70:
-
-        main_prediction = "fake"
-        confidence = combined_fake * 100
-
-        reason = (
-            "The combined visual evidence from CNN, ViT, "
-            "and EfficientNet indicates fake content."
-        )
-
-    elif combined_fake <= 0.30:
+    if combined_real > combined_fake:
 
         main_prediction = "real"
         confidence = combined_real * 100
 
         reason = (
-            "The combined visual evidence from CNN, ViT, "
-            "and EfficientNet indicates real content."
+            "The combined REAL probability is higher than "
+            "the combined FAKE probability."
+        )
+
+    elif combined_fake > combined_real:
+
+        main_prediction = "fake"
+        confidence = combined_fake * 100
+
+        reason = (
+            "The combined FAKE probability is higher than "
+            "the combined REAL probability."
         )
 
     else:
@@ -134,8 +139,7 @@ def fuse_video_predictions(
         confidence = None
 
         reason = (
-            "The combined visual model probabilities are uncertain "
-            "or conflicting."
+            "The combined REAL and FAKE probabilities are equal."
         )
 
     # -----------------------------------------------------
@@ -144,9 +148,6 @@ def fuse_video_predictions(
 
     # General REAL/FAKE probabilities cannot reliably identify
     # whether the content is face-swapped or AI-generated.
-    #
-    # Set fake_type to None until subtype-specific model outputs
-    # are available and validated.
 
     fake_type = None
 
