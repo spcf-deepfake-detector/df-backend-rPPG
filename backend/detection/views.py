@@ -82,6 +82,7 @@ class DetectionUploadView(generics.CreateAPIView):
 
             detection.cnn_score = result["cnn_score"]
             detection.vit_score = result["vit_score"]
+            detection.efficientnet = result["efficientnet_score"]
             detection.rppg_score = result["rppg_score"]
 
             detection.main_prediction = result["main_prediction"]
@@ -91,6 +92,7 @@ class DetectionUploadView(generics.CreateAPIView):
             detection.model_results = {
                 "cnn": result["model_results"].get("cnn"),
                 "vit": result["model_results"].get("vit"),
+                "efficientnet": result["model_results"].get("efficientnet"),
                 "rppg": result["model_results"].get("rppg"),
                 "model_errors": result["model_errors"],
                 "fusion": result["fusion"],

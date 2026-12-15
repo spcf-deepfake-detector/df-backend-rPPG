@@ -23,6 +23,7 @@ class DetectionRecordSerializer(serializers.ModelSerializer):
             # Individual model scores
             'cnn_score',
             'vit_score',
+            'efficientnet_score',
             'rppg_score',
             'model_results',
 
@@ -44,13 +45,16 @@ class DetectionRecordSerializer(serializers.ModelSerializer):
             'status',
             'cnn_score',
             'vit_score',
+            'efficientnet_score',
             'rppg_score',
+            'model_results',
             'main_prediction',
             'fake_type',
             'confidence',
             'error_message',
             'created_at',
             'updated_at',
+            
         ]
 
 

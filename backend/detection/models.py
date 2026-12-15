@@ -97,6 +97,13 @@ class DetectionRecord(models.Model):
         blank=True
     )
 
+    efficientnet_score = models.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        null=True,
+        blank=True
+    )
+
     rppg_score = models.DecimalField(
         max_digits=5,
         decimal_places=2,
